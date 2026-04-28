@@ -1,0 +1,1 @@
+-- Run `npx prisma migrate dev` to regenerate if needed.

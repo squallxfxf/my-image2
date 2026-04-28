@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum JobStatus {
+  queued
+  processing
+  completed
+  failed
+  refunded
+}
+
+enum GeneratedImageStatus {
+  queued
+  processing
+  completed
+  failed
+}
+
+enum PromptType {
+  image_description
+  image2_prompt
+  ltx_prompt
+  wan_prompt
+}
+
+enum CreditTransactionType {
+  charge
+  consume
+  refund
+  admin_adjust
+}
+
+model User {
+  id                 String              @id @default(cuid())
+  name               String?
+  email              String?             @unique
+  emailVerified      DateTime?
+  image              String?
+  passwordHash       String?
+  role               UserRole            @default(user)
+  credits            Int                 @default(100)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  accounts           Account[]
+  sessions           Session[]
+  generationJobs     GenerationJob[]
+  generatedImages    GeneratedImage[]
+  promptBlockLogs    PromptBlockLog[]
+  creditTransactions CreditTransaction[]
+  adminActionLogs    AdminActionLog[]    @relation("AdminActor")
+}
+
+model GenerationJob {
+  id          String           @id @default(cuid())
+  userId      String
+  status      JobStatus        @default(queued)
+  prompt      String
+  negativePrompt String?
+  aspectRatio String
+  quality     String
+  style       String
+  count       Int
+  outputFormat String          @default("png")
+  creditCost  Int
+  errorMessage String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  user        User             @relation(fields: [userId], references: [id])
+  images      GeneratedImage[]
+  creditTransactions CreditTransaction[]
+
+  @@index([userId, createdAt])
+}
+
+model GeneratedImage {
+  id               String               @id @default(cuid())
+  userId           String
+  jobId            String
+  imageUrl         String
+  thumbnailUrl     String?
+  image2Prompt     String
+  negativePrompt   String?
+  imageDescription String?
+  ltxPrompt        String?
+  wanPrompt        String?
+  aspectRatio      String
+  quality          String
+  style            String
+  seed             String?
+  status           GeneratedImageStatus @default(processing)
+  isFavorite       Boolean              @default(false)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  user             User                 @relation(fields: [userId], references: [id])
+  job              GenerationJob        @relation(fields: [jobId], references: [id])
+  promptVersions   PromptVersion[]
+  promptConversations PromptConversation[]
+
+  @@index([userId, createdAt])
+  @@index([jobId])
+}
+
+model PromptVersion {
+  id               String     @id @default(cuid())
+  generatedImageId String
+  type             PromptType
+  content          String
+  userInstruction  String?
+  versionNumber    Int
+  isCurrent        Boolean    @default(true)
+  createdAt        DateTime   @default(now())
+  image            GeneratedImage @relation(fields: [generatedImageId], references: [id])
+
+  @@unique([generatedImageId, type, versionNumber])
+}
+
+model PromptConversation {
+  id               String   @id @default(cuid())
+  generatedImageId String
+  targetType       PromptType
+  userMessage      String
+  aiResponse       String
+  createdAt        DateTime @default(now())
+  image            GeneratedImage @relation(fields: [generatedImageId], references: [id])
+}
+
+model CreditTransaction {
+  id           String                @id @default(cuid())
+  userId       String
+  type         CreditTransactionType
+  amount       Int
+  reason       String
+  relatedJobId String?
+  createdAt    DateTime              @default(now())
+  user         User                  @relation(fields: [userId], references: [id])
+  job          GenerationJob?        @relation(fields: [relatedJobId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+model PromptBlockLog {
+  id        String   @id @default(cuid())
+  userId    String
+  prompt    String
+  reason    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+model AdminActionLog {
+  id          String   @id @default(cuid())
+  adminUserId String
+  action      String
+  targetId    String
+  detail      String?
+  createdAt   DateTime @default(now())
+  adminUser   User     @relation("AdminActor", fields: [adminUserId], references: [id])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
